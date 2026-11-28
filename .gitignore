@@ -112,3 +112,10 @@ data/deepslam_data/Bebop/
 ESTRUCTURA.md
 geomapnet/ESTRUCTURA.md
 geomapnet/scripts/ESTRUCTURA.md
+mapnet/geomapnet/benchmark_results
+
+
+mapnet/eval_results/7scenes
+mapnet/eval_results/training_analysis
+
+mapnet/eval_results/Bebop/v2_0/training_analysis_copy
