@@ -12,7 +12,7 @@ The work covers three main areas:
 
 1. **Codebase adaptation:** Porting the original implementation from Python 2.7 and PyTorch 0.4.1 to Python 3.11 and PyTorch 2.4, including compatibility with modern NVIDIA GPUs.
 2. **Benchmark validation:** Training and evaluating the adapted implementation on the public 7-Scenes benchmark.
-3. **Drone localization:** Preparing a custom Bebop dataset, investigating different camera pose representations, training MapNet models, and evaluating their 6-DoF localization performance.
+3. **Drone localization:** Preparing a custom Bebop dataset, investigating camera pose representations, training MapNet models, and evaluating their 6-DoF localization performance.
 
 The repository includes the adapted implementation, experiment configurations, dataset preparation utilities, evaluation scripts, analysis tools, documentation, and selected experimental results.
 
@@ -23,13 +23,14 @@ The repository includes the adapted implementation, experiment configurations, d
 - Compatibility with NVIDIA Ada architecture GPUs.
 - Adapted dataset loader for the Parrot Bebop 2.
 - Training and evaluation on the 7-Scenes benchmark.
-- Three Bebop dataset versions: v2_0, v2_2, and v2_3.
+- Four Bebop dataset versions: `v2_0`, `v2_2`, `v2_3`, and `v3_1`.
 - Support for World-to-Camera (W2C) and Camera-to-World (C2W) pose representations.
 - Configurable MapNet training experiments.
 - Learnable loss weighting parameters for absolute and relative pose losses.
 - Quantitative 6-DoF pose evaluation.
 - Trajectory visualization and per-frame error analysis.
-- Experiment comparison and automated result summarization.
+- Automated training analysis and experiment comparison.
+- Cross-version comparison of the best experimental results.
 
 ## Results
 
@@ -37,36 +38,39 @@ The repository includes the adapted implementation, experiment configurations, d
 
 MapNet was evaluated on a custom indoor dataset collected using a Parrot Bebop 2 drone.
 
-Three dataset versions were investigated:
+Four dataset versions have been investigated:
 
 | Version | Pose representation | Description |
 |---|---|---|
-| v2_0 | W2C training / C2W evaluation | Initial experimental configuration |
-| v2_2 | W2C | World-to-Camera pose representation |
-| v2_3 | C2W | Camera-to-World pose representation |
+| `v2_0` | W2C training / C2W evaluation | Initial experimental configuration. |
+| `v2_2` | W2C | World-to-Camera pose representation. |
+| `v2_3` | CTW | Camera-to-World representation used in the main experimental campaign. |
+| `v3_1` | C2W | Updated dataset version with a larger number of images and an updated preparation and validation pipeline. |
 
 The experiments investigate the effects of dataset preparation, pose representation, training duration, learning rate, weight decay, and other optimization parameters.
 
 #### Best experimental results
 
-The following table summarizes selected results from the training experiments.
+The following table summarizes selected results from the training experiments:
 
 | Dataset | Selected experiment | Position mean (m) | Position RMSE (m) | Orientation mean (°) |
 |---|---|---:|---:|---:|
-| v2_0 | baseline | 0.6616 | 0.8476 | 17.4570 |
-| v2_2 (W2C) | wd1e-4_2000 | 0.3477 | 0.4151 | **8.3944** |
-| v2_3 (C2W) | 500 | **0.3322** | **0.4018** | 10.9258 |
+| `v2_0` | baseline | 0.6616 | 0.8476 | 17.4570 |
+| `v2_2` (W2C) | `wd1e-4_2000` | 0.3477 | 0.4151 | **8.3944** |
+| `v2_3` (CTW) | `bebop_mapnet_500` | **0.3322** | **0.4018** | 10.9258 |
 
-For v2_0, the reported values correspond to the common-image evaluation of the baseline experiment. For v2_2 and v2_3, the results correspond to their respective evaluations using 508 common validation images.
+For `v2_0`, the reported values correspond to the common-image evaluation of the baseline experiment. For `v2_2` and `v2_3`, the results correspond to their respective evaluations using 508 common validation images.
 
 **Best results identified:**
 
-- **Position:** v2_3, `bebop_mapnet_500`, with 0.3322 m mean error and 0.4018 m RMSE.
-- **Orientation:** v2_2, `bebop_mapnet_wd1e-4_2000`, with 8.3944° mean angular error.
+- **Position:** `v2_3`, `bebop_mapnet_500`, with 0.3322 m mean error and 0.4018 m RMSE.
+- **Orientation:** `v2_2`, `bebop_mapnet_wd1e-4_2000`, with 8.3944° mean angular error.
 
-These results indicate substantial improvements over the initial v2_0 experiments.
+These results indicate substantial improvements over the initial `v2_0` experiments.
 
-However, the comparison between W2C and C2W should be interpreted carefully, since dataset versions and other pipeline configurations also changed. Additional controlled experiments are necessary to isolate the effect of pose representation.
+However, comparisons between pose representations and dataset versions should be interpreted carefully, since dataset preparation, coordinate conventions, and other pipeline configurations also changed. Additional controlled experiments are necessary to isolate the effect of individual factors.
+
+**Note:** `v2_3` is currently the main experimental reference for position estimation. The newer `v3_1` dataset is being investigated and should be evaluated independently before adding its results to this comparison.
 
 #### Evaluation metrics
 
@@ -77,6 +81,7 @@ The evaluation includes:
 - 95th percentile translation error.
 - Mean and median orientation error.
 - 95th percentile orientation error.
+- Standard deviation of position and orientation errors.
 
 Translation errors are expressed in meters and orientation errors in degrees.
 
@@ -111,7 +116,9 @@ Selected trajectory comparisons, quantitative evaluations, and experimental visu
 - `eval_results/`
 - `figures/`
 
-The Bebop evaluation results are organized by dataset version and experiment.
+Bebop evaluation results are organized by dataset version and experiment.
+
+The repository also includes tools for visualizing individual pose predictions and comparing training experiments.
 
 Training checkpoints, datasets, and intermediate outputs are not distributed in this repository.
 
@@ -160,11 +167,12 @@ geomapnet-bebop-localization/
 │   └── Bebop/
 │       ├── v2_0/
 │       ├── v2_2/
-│       └── v2_3/
+│       ├── v2_3/
+│       └── v3_1/
 │
 ├── src/
 │   ├── data/                   # Dataset preparation
-│   ├── analysis/               # Training experiment analysis
+│   ├── analysis/               # Training and cross-version analysis
 │   ├── evaluation/             # Evaluation and visualization tools
 │   ├── diagnostics/            # Dataset diagnostics
 │   ├── setup/                  # Compatibility and setup utilities
@@ -172,8 +180,15 @@ geomapnet-bebop-localization/
 │
 ├── scripts/                    # Auxiliary utilities
 │
-├── docs/                       # Technical and experimental documentation
-│   └── MAPNET_TRAINING_SUMMARY.md
+├── docs/
+│   ├── BEBOP_MAPNET_WORKFLOW.md
+│   ├── Bitacora_adaptacion_dataset.md
+│   ├── Bitacora_get_coordenadas_test.md
+│   ├── Bitacora_Mapnet_7scenes.md
+│   ├── Bltacora_Port_MapNet.md
+│   ├── MAPNET_TRAINING_SUMMARY.md
+│   ├── Rendimiento_Prediccion_Mapnet.md
+│   └── images/
 │
 ├── eval_results/                # Selected evaluation results
 ├── figures/                     # Selected visualizations
@@ -242,15 +257,23 @@ A custom indoor dataset collected using a Parrot Bebop 2 drone is used for the l
 
 The dataset contains image sequences and associated camera pose annotations.
 
-Three dataset versions are currently investigated:
+Four dataset versions have been investigated:
 
 - `v2_0`
 - `v2_2`
 - `v2_3`
+- `v3_1`
 
 The dataset files are not distributed in this repository. Users must prepare the data locally and configure the corresponding dataset paths and experiment settings.
 
-Refer to `docs/` and `configs/Bebop/` for additional information.
+The expected local data directories are:
+
+```text
+/data/research/bebop_raw/<version>/
+/data/research/bebop_data/<version>/
+```
+
+Refer to `docs/BEBOP_MAPNET_WORKFLOW.md` for the complete dataset preparation, validation, and training workflow.
 
 ## Training and Evaluation
 
@@ -302,25 +325,15 @@ python geomapnet/scripts/eval.py \
 
 ### Experiment Analysis
 
-The repository includes an analysis utility to compare multiple training runs automatically.
+The repository includes three analysis and visualization utilities.
 
-For v2_0:
+**1. Training experiment analysis — `analyze_mapnet_runs.py`**
 
-```bash
-python src/analysis/analyze_mapnet_runs.py \
-    --dataset Bebop \
-    --scene v2_0
-```
+Analyzes training runs and their existing evaluation results within a dataset version.
 
-For v2_2:
+It generates training and validation loss plots, position and orientation error comparisons, statistical summaries, checkpoint analysis, CSV files, and a Markdown report.
 
-```bash
-python src/analysis/analyze_mapnet_runs.py \
-    --dataset Bebop \
-    --scene v2_2
-```
-
-For v2_3:
+Example:
 
 ```bash
 python src/analysis/analyze_mapnet_runs.py \
@@ -328,24 +341,42 @@ python src/analysis/analyze_mapnet_runs.py \
     --scene v2_3
 ```
 
-The analysis tool collects available training and evaluation artifacts, compares experimental configurations, and generates quantitative summaries.
+**2. Best experiment comparison across dataset versions — `compare_best_scenes.py`**
+
+Compares the best-performing experiments across different dataset versions.
+
+By default, the selection criterion is the lowest mean position error (`position_mean_m`). Alternative criteria, such as position RMSE or median position error, can also be used.
+
+The script reads existing evaluation results and does not retrain models or evaluate checkpoints.
+
+**3. Evaluation visualization — `view_mapnet_plot.py`**
+
+Visualizes individual MapNet evaluation results, including ground-truth and predicted camera positions.
+
+Example:
+
+```bash
+python src/analysis/view_mapnet_plot.py \
+    eval_results/Bebop/v2_3/bebop_mapnet_baseline/Bebop_v2_0_mapnet.pkl
+```
+
+For additional usage instructions, refer to `docs/BEBOP_MAPNET_WORKFLOW.md`.
 
 ## Documentation
 
-Additional documentation is available under `docs/`, including:
+Detailed technical and experimental documentation is maintained under `docs/`.
 
-- Python 3 and PyTorch compatibility modifications.
-- Dataset adaptation and preparation.
-- Coordinate systems and pose representations.
-- W2C and C2W transformations.
-- 7-Scenes training experiments.
-- Bebop dataset preparation.
-- Training configurations and experimental comparisons.
-- Evaluation procedures and results.
+| Document | Description |
+|---|---|
+| [`BEBOP_MAPNET_WORKFLOW.md`](docs/BEBOP_MAPNET_WORKFLOW.md) | Complete workflow for preparing, validating, training, evaluating, and analyzing the Bebop dataset with MapNet. |
+| [`MAPNET_TRAINING_SUMMARY.md`](docs/MAPNET_TRAINING_SUMMARY.md) | Summary and comparison of MapNet training experiments and their results. |
+| [`Rendimiento_Prediccion_Mapnet.md`](docs/Rendimiento_Prediccion_Mapnet.md) | Inference performance benchmarking, including GPU and CPU comparisons and latency measurements. |
+| [`Bitacora_adaptacion_dataset.md`](docs/Bitacora_adaptacion_dataset.md) | Historical record of the Bebop dataset adaptation process. |
+| [`Bitacora_get_coordenadas_test.md`](docs/Bitacora_get_coordenadas_test.md) | Development history of test coordinate and reference data preparation. |
+| [`Bitacora_Mapnet_7scenes.md`](docs/Bitacora_Mapnet_7scenes.md) | Historical record of MapNet experiments using the 7-Scenes dataset. |
+| [`Bltacora_Port_MapNet.md`](docs/Bltacora_Port_MapNet.md) | Historical record of porting and adapting MapNet to the Bebop dataset. |
 
-The detailed comparison of Bebop training experiments is available in:
-
-`docs/MAPNET_TRAINING_SUMMARY.md`
+The workflow guide contains current operational procedures, while the experimental summaries and development logs preserve results, technical decisions, and project history.
 
 ## Limitations
 
@@ -353,7 +384,7 @@ The detailed comparison of Bebop training experiments is available in:
 - Training checkpoints and intermediate experiment outputs are not included.
 - Reproducing the reported results requires the corresponding datasets, configurations, and compatible software environment.
 - The reported results correspond to specific training and evaluation configurations.
-- Comparisons between dataset versions must account for changes in dataset preparation and pose representation.
+- Comparisons between dataset versions must account for changes in dataset preparation, test data, and pose representation.
 - The reported performance does not represent a fully optimized or deployed real-time localization system.
 - Performance may vary depending on hardware, dataset preparation, and training configuration.
 
@@ -377,8 +408,10 @@ Refer to `geomapnet/LICENSE.md` for the original license and its terms.
 
 The licensing conditions applicable to adapted portions must be considered in accordance with the original license. Other contributions and materials should be interpreted according to their respective authorship and licensing terms.
 
-## Author
+## Autor
 
-**Ricardo Ramos Morales**
+**Ricardo Ramos Morales**  
+Ingeniería en Robótica y Telecomunicaciones  
+Universidad de las Américas Puebla (UDLAP)
 
-Research project developed at the Instituto Nacional de Astrofísica, Óptica y Electrónica (INAOE).
+Proyecto desarrollado durante las prácticas profesionales en el Instituto Nacional de Astrofísica, Óptica y Electrónica (INAOE), bajo la asesoría del Dr. José Martínez Carranza.
