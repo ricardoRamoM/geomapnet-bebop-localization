@@ -46,7 +46,6 @@ experiments/
 results/
 geomapnet/results/
 
-*.pkl
 *.log
 *.tmp
 
