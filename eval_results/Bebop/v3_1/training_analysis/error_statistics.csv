@@ -1,0 +1,5 @@
+experiment,split,num_images,position_mean_m,position_std_m,position_median_m,position_rmse_m,position_p95_m,orientation_mean_deg,orientation_std_deg,orientation_median_deg,orientation_p95_deg
+bebop_mapnet_100,val,1553,0.395751,0.180248,0.373440,0.434865,0.740239,14.369724,25.403779,8.224459,43.224441
+bebop_mapnet_50,val,1553,0.429335,0.192239,0.400525,0.470408,0.808335,16.039437,27.905437,8.829483,68.889710
+bebop_mapnet_baseline,val,1553,0.377339,0.180229,0.348626,0.418171,0.724164,12.887392,22.348003,7.106472,39.109095
+bebop_mapnet_wd1e-4,val,1553,0.388096,0.179688,0.359405,0.427676,0.742922,13.603847,24.178373,7.237147,48.388823

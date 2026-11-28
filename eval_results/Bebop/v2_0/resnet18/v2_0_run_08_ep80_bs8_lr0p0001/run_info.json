@@ -1,0 +1,18 @@
+{
+  "args": {
+    "epochs": 80,
+    "batch_size": 8,
+    "lr": 0.0001,
+    "seed": 42,
+    "version": "v2_0",
+    "no_pretrained": false,
+    "run_tag": ""
+  },
+  "device": "cpu",
+  "torch_version": "2.14.1+cu130",
+  "start_time": "2026-11-06T11:59:15",
+  "training_start_time": "2026-11-06T11:59:15",
+  "end_time": "2026-11-06T15:06:45",
+  "total_duration_sec": 11249.846757355,
+  "best_val_loss": 0.11817566687731366
+}

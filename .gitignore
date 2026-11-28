@@ -112,10 +112,27 @@ data/deepslam_data/Bebop/
 ESTRUCTURA.md
 geomapnet/ESTRUCTURA.md
 geomapnet/scripts/ESTRUCTURA.md
-mapnet/geomapnet/benchmark_results
+
+geomapnet/benchmark_results
 
 
-mapnet/eval_results/7scenes
-mapnet/eval_results/training_analysis
+eval_results/7scenes
+eval_results/training_analysis
 
-mapnet/eval_results/Bebop/v2_0/training_analysis_copy
+eval_results/Bebop/v2_0/training_analysis_copy
+
+
+# ============================================================
+# CHECKPOINT EVALUATIONS AND TRAINING ANALYSIS
+# ============================================================
+
+# Ignore checkpoint evaluations in all MapNet experiments
+**/checkpoint_evaluations/
+
+# Ignore automated training analysis
+eval_results/training_analysis/
+
+# Ignore training analysis directories in all dataset versions
+**/training_analysis_copy/
+**/training_analysis (Copiar)/
+**/training_analysis (Copiar 2)/

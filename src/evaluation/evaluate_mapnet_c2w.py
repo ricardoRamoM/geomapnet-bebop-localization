@@ -1,6 +1,7 @@
 
 #!/usr/bin/env python3
 """
+evaluate_mapnet_c2w
 Evalúa los experimentos MapNet convirtiendo sus poses W2C a:
 
 - Posición de cámara en coordenadas del mundo (metros).

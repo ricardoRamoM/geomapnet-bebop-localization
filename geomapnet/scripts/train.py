@@ -23,6 +23,8 @@ from torch import nn
 from torchvision import transforms, models
 from torchvision.models import ResNet34_Weights
 from pathlib import Path
+from datetime import datetime
+import time
 
 # ============================================================
 # Repository paths
@@ -287,4 +289,39 @@ trainer = Trainer(model, optimizer, train_criterion, str(config_path),
                   resume_optim=args.resume_optim, val_criterion=val_criterion,
                   output_dir=str(experiment_dir))
 lstm = args.model == 'vidloc'
-trainer.train_val(lstm=lstm)
+lstm = args.model == 'vidloc'
+
+# ============================================================
+# Training time tracking
+# ============================================================
+
+start_datetime = datetime.now()
+start_time = time.perf_counter()
+
+print('\n' + '=' * 60)
+print('TRAINING STARTED')
+print(f'Start date and time: {start_datetime.strftime("%Y-%m-%d %H:%M:%S")}')
+print('=' * 60 + '\n')
+
+try:
+    trainer.train_val(lstm=lstm)
+
+finally:
+    end_time = time.perf_counter()
+    end_datetime = datetime.now()
+
+    elapsed_seconds = end_time - start_time
+
+    hours, remainder = divmod(int(elapsed_seconds), 3600)
+    minutes, seconds = divmod(remainder, 60)
+
+    print('\n' + '=' * 60)
+    print('TRAINING FINISHED')
+    print(f'Start:    {start_datetime.strftime("%Y-%m-%d %H:%M:%S")}')
+    print(f'End:      {end_datetime.strftime("%Y-%m-%d %H:%M:%S")}')
+    print(
+        f'Duration: {hours:02d}:{minutes:02d}:{seconds:02d} '
+        f'(HH:MM:SS)'
+    )
+    print(f'Duration: {elapsed_seconds:.2f} seconds')
+    print('=' * 60 + '\n')

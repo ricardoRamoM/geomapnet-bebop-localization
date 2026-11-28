@@ -2,6 +2,7 @@
 # prepare_bebop.py
 """ 
 python src/data/prepare_bebop.py --version v2_3
+python src/data/prepare_bebop.py --version v3_1
 
 Prepara el dataset Parrot Bebop 2 para el cargador MapNet.
 
@@ -123,6 +124,14 @@ SEQUENCES_BY_VERSION = {
             "bebop_test_010": "test",
             "bebop_test_011": "train",
     
+            "ref": None,
+        },
+    "v3_1": {
+            "bebop_001_val": "test",
+            "bebop_002_train": "train",
+            "bebop_003_train": "train",
+            "bebop_004_train": "train",
+            "bebop_005_train": "train",
             "ref": None,
         },
 }
@@ -558,7 +567,7 @@ def main() -> None:
     parser.add_argument(
         "--version",
         required=True,
-        choices=["v2_0", "v2_2", "v2_3"],
+        choices=["v2_0", "v2_2", "v2_3", "v3_1"],
         help="Versión del dataset que se desea preparar."
     )
     args = parser.parse_args()

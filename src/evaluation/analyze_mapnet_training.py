@@ -1,8 +1,7 @@
-
 #!/usr/bin/env python3
 # analyze_mapnet_training.py
 """
-Analiza automáticamente el entrenamiento MapNet más reciente.
+Analiza automáticamente entrenamientos MapNet.
 
 Busca:
     /data/research/mapnet/geomapnet/scripts/logs/
@@ -11,11 +10,30 @@ Genera:
     /data/research/mapnet/eval_results/training_analysis/<experimento>/
 
 Uso:
+
+    # Analizar entrenamiento más reciente
     python src/evaluation/analyze_mapnet_training.py
 
+    # Analizar el más reciente incluyendo checkpoints
+    python src/evaluation/analyze_mapnet_training.py --include-checkpoints
+
+    # Analizar todos los entrenamientos
+    python src/evaluation/analyze_mapnet_training.py --all-experiments
+
+    # Analizar todos incluyendo checkpoints
+    python src/evaluation/analyze_mapnet_training.py --all-experiments --include-checkpoints
+
+    # Analizar entrenamiento específico
+    python src/evaluation/analyze_mapnet_training.py --experiment NOMBRE --include-checkpoints
+
+    # Listar entrenamientos
     python src/evaluation/analyze_mapnet_training.py --list-all
 
-    python src/evaluation/analyze_mapnet_training.py --experiment NOMBRE
+Cuando se utiliza --include-checkpoints, genera:
+    - Ranking de checkpoints por entrenamiento.
+    - Identificación del mejor checkpoint de cada entrenamiento.
+    - Resumen global de los mejores checkpoints.
+    - CSV global con los resultados.
 """
 
 import argparse
@@ -30,8 +48,12 @@ from datetime import datetime
 # ============================================================
 
 MAPNET_ROOT = Path(__file__).resolve().parents[2]
+
 LOGS_ROOT = MAPNET_ROOT / "geomapnet" / "scripts" / "logs"
-OUTPUT_ROOT = MAPNET_ROOT / "eval_results" / "training_analysis"
+
+OUTPUT_ROOT = (
+    MAPNET_ROOT / "eval_results" / "training_analysis"
+)
 
 
 # ============================================================
@@ -53,7 +75,6 @@ CHECKPOINT_EPOCH_PATTERN = re.compile(
 # ============================================================
 
 def discover_experiments():
-    """Encuentra automáticamente directorios con log.txt."""
 
     if not LOGS_ROOT.exists():
         raise FileNotFoundError(
@@ -63,6 +84,7 @@ def discover_experiments():
     experiments = []
 
     for log_path in LOGS_ROOT.rglob("log.txt"):
+
         experiments.append({
             "name": log_path.parent.name,
             "directory": log_path.parent,
@@ -78,7 +100,6 @@ def discover_experiments():
 
 
 def select_experiment(experiments, requested_name=None):
-    """Selecciona un experimento concreto o el más reciente."""
 
     if not experiments:
         raise RuntimeError(
@@ -86,18 +107,15 @@ def select_experiment(experiments, requested_name=None):
         )
 
     if requested_name:
+
         matches = [
             exp for exp in experiments
             if exp["name"] == requested_name
         ]
 
         if not matches:
-            available = "\n".join(
-                f"  - {exp['name']}" for exp in experiments
-            )
             raise ValueError(
-                f"No se encontró '{requested_name}'.\n"
-                f"Experimentos disponibles:\n{available}"
+                f"No se encontró el experimento '{requested_name}'."
             )
 
         return matches[0]
@@ -110,25 +128,25 @@ def select_experiment(experiments, requested_name=None):
 # ============================================================
 
 def parse_validation_history(log_path):
-    """Extrae época y val_loss de todas las validaciones."""
 
     history = []
 
     with log_path.open("r", errors="replace") as file:
+
         for line in file:
+
             match = VAL_PATTERN.search(line)
 
             if match:
-                epoch = int(match.group(1))
-                val_loss = float(match.group(2))
 
                 history.append({
-                    "epoch": epoch,
-                    "val_loss": val_loss,
+                    "epoch": int(match.group(1)),
+                    "val_loss": float(match.group(2)),
                 })
 
-    # Si una época aparece más de una vez, conserva el último registro.
+    # Conservar el último registro de cada época.
     by_epoch = {}
+
     for item in history:
         by_epoch[item["epoch"]] = item["val_loss"]
 
@@ -139,9 +157,7 @@ def parse_validation_history(log_path):
 
     if not history:
         raise RuntimeError(
-            "No se encontraron valores val_loss en el log.\n"
-            "Revisa el formato del archivo:\n"
-            f"{log_path}"
+            f"No se encontraron validaciones en:\n{log_path}"
         )
 
     return history
@@ -152,11 +168,26 @@ def parse_validation_history(log_path):
 # ============================================================
 
 def find_checkpoints(experiment_dir):
-    """Encuentra checkpoints y trata de extraer su número de época."""
+    """
+    Encuentra checkpoints cuyo nombre contiene su época.
+
+    Ejemplos reconocidos:
+        epoch_460.pth.tar
+        epoch_1880.pth.tar
+        checkpoint_1880_flu.pth.tar
+
+    best_model.pth.tar se detecta como archivo, pero no se
+    asocia automáticamente con una época porque su nombre
+    no contiene ese dato.
+    """
 
     checkpoints = []
 
     for path in experiment_dir.rglob("*.pth*"):
+
+        if not path.is_file():
+            continue
+
         match = CHECKPOINT_EPOCH_PATTERN.search(path.name)
 
         epoch = int(match.group(1)) if match else None
@@ -178,14 +209,18 @@ def find_checkpoints(experiment_dir):
         )
     )
 
+
 def rank_saved_checkpoints(history, checkpoints):
     """
-    Obtiene el ranking de val_loss únicamente para épocas
-    que tienen un checkpoint guardado.
+    Ordena los checkpoints por val_loss.
 
-    La validación de la época N ocurre antes de guardar
-    epoch_N.pth.tar, por lo que ambos corresponden a los
-    mismos pesos.
+    Solamente considera archivos que:
+        1. Tienen una época identificable en su nombre.
+        2. Tienen una validación correspondiente en el log.
+
+    La validación de la época N se asocia con el checkpoint
+    epoch_N, suponiendo que el entrenamiento guarda los pesos
+    de esa misma época después de validar.
     """
 
     validation_by_epoch = {
@@ -196,16 +231,20 @@ def rank_saved_checkpoints(history, checkpoints):
     saved_epochs = []
 
     for cp in checkpoints:
+
         epoch = cp["epoch"]
 
-        # Ignorar checkpoints sin época o sin validación asociada.
-        if epoch is None or epoch not in validation_by_epoch:
+        if epoch is None:
+            continue
+
+        if epoch not in validation_by_epoch:
             continue
 
         saved_epochs.append({
             "epoch": epoch,
             "val_loss": validation_by_epoch[epoch],
             "checkpoint": cp["path"],
+            "checkpoint_name": cp["name"],
             "size_mb": cp["size_mb"],
         })
 
@@ -214,12 +253,58 @@ def rank_saved_checkpoints(history, checkpoints):
         key=lambda item: item["val_loss"]
     )
 
+
+# ============================================================
+# CSV OUTPUT
+# ============================================================
+
+def save_history_csv(history, output_dir):
+
+    path = output_dir / "validation_history.csv"
+
+    with path.open("w", newline="") as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=["epoch", "val_loss"]
+        )
+
+        writer.writeheader()
+        writer.writerows(history)
+
+    return path
+
+
+def save_top_epochs_csv(top_epochs, output_dir):
+
+    path = output_dir / "top_epochs.csv"
+
+    with path.open("w", newline="") as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=["rank", "epoch", "val_loss"]
+        )
+
+        writer.writeheader()
+
+        for rank, item in enumerate(top_epochs, start=1):
+
+            writer.writerow({
+                "rank": rank,
+                "epoch": item["epoch"],
+                "val_loss": item["val_loss"],
+            })
+
+    return path
+
+
 def save_saved_checkpoint_ranking(ranking, output_dir):
-    """Guarda el ranking de los checkpoints disponibles."""
 
     path = output_dir / "saved_checkpoints_ranking.csv"
 
     with path.open("w", newline="") as file:
+
         writer = csv.DictWriter(
             file,
             fieldnames=[
@@ -234,92 +319,83 @@ def save_saved_checkpoint_ranking(ranking, output_dir):
         writer.writeheader()
 
         for rank, item in enumerate(ranking, start=1):
+
             writer.writerow({
                 "rank": rank,
                 "epoch": item["epoch"],
                 "val_loss": item["val_loss"],
-                "checkpoint": item["checkpoint"],
+                "checkpoint": str(item["checkpoint"]),
                 "size_mb": f"{item['size_mb']:.2f}",
             })
 
     return path
 
-def analyze_checkpoint_availability(best_epoch, checkpoints):
-    """Compara la mejor época de validación con los pesos guardados."""
 
-    exact = [
-        cp for cp in checkpoints
-        if cp["epoch"] == best_epoch
+def save_global_checkpoint_summary(results):
+    """
+    Guarda el mejor checkpoint de cada entrenamiento
+    en un único CSV global.
+    """
+
+    OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+
+    path = OUTPUT_ROOT / "best_checkpoints_all_experiments.csv"
+
+    fieldnames = [
+        "experiment",
+        "best_epoch",
+        "val_loss",
+        "checkpoint",
+        "checkpoint_path",
+        "size_mb",
     ]
 
-    numbered = [
-        cp for cp in checkpoints
-        if cp["epoch"] is not None
-    ]
-
-    if exact:
-        return "exact", exact
-
-    if numbered:
-        nearest_distance = min(
-            abs(cp["epoch"] - best_epoch)
-            for cp in numbered
-        )
-
-        nearest = [
-            cp for cp in numbered
-            if abs(cp["epoch"] - best_epoch) == nearest_distance
-        ]
-
-        return "nearest", nearest
-
-    return "unknown", checkpoints
-
-
-# ============================================================
-# OUTPUT
-# ============================================================
-
-def save_history_csv(history, output_dir):
-    path = output_dir / "validation_history.csv"
-
     with path.open("w", newline="") as file:
+
         writer = csv.DictWriter(
             file,
-            fieldnames=["epoch", "val_loss"]
+            fieldnames=fieldnames
         )
-        writer.writeheader()
-        writer.writerows(history)
 
-    return path
-
-def save_top_epochs_csv(top_epochs, output_dir):
-    """Guarda las mejores épocas ordenadas por val_loss."""
-
-    path = output_dir / "top_epochs.csv"
-
-    with path.open("w", newline="") as file:
-        writer = csv.DictWriter(
-            file,
-            fieldnames=["rank", "epoch", "val_loss"]
-        )
         writer.writeheader()
 
-        for rank, item in enumerate(top_epochs, start=1):
+        for item in results:
+
             writer.writerow({
-                "rank": rank,
-                "epoch": item["epoch"],
-                "val_loss": item["val_loss"],
+                "experiment": item["experiment"],
+                "best_epoch": (
+                    item["epoch"]
+                    if item["epoch"] is not None
+                    else ""
+                ),
+                "val_loss": (
+                    f"{item['val_loss']:.8f}"
+                    if item["val_loss"] is not None
+                    else ""
+                ),
+                "checkpoint": item["checkpoint"],
+                "checkpoint_path": item["path"],
+                "size_mb": (
+                    f"{item['size_mb']:.2f}"
+                    if item["size_mb"] is not None
+                    else ""
+                ),
             })
 
     return path
 
 
+# ============================================================
+# PLOT
+# ============================================================
+
 def save_plot(history, best_epoch, output_dir):
+
     try:
         import matplotlib.pyplot as plt
+
     except ImportError:
-        print("\n[AVISO] matplotlib no está instalado. Se omite la gráfica.")
+        print("[AVISO] matplotlib no está instalado.")
         return None
 
     epochs = [item["epoch"] for item in history]
@@ -328,13 +404,20 @@ def save_plot(history, best_epoch, output_dir):
     best_loss = min(losses)
 
     plt.figure(figsize=(12, 6))
-    plt.plot(epochs, losses, label="Validation loss")
+
+    plt.plot(
+        epochs,
+        losses,
+        label="Validation loss"
+    )
+
     plt.scatter(
         [best_epoch],
         [best_loss],
         label=f"Best epoch: {best_epoch}",
         zorder=3
     )
+
     plt.xlabel("Epoch")
     plt.ylabel("Validation loss")
     plt.title("MapNet - Validation history")
@@ -343,11 +426,16 @@ def save_plot(history, best_epoch, output_dir):
     plt.tight_layout()
 
     path = output_dir / "validation_loss.png"
+
     plt.savefig(path, dpi=160)
     plt.close()
 
     return path
 
+
+# ============================================================
+# INDIVIDUAL SUMMARY
+# ============================================================
 
 def save_summary(
     experiment,
@@ -355,23 +443,27 @@ def save_summary(
     best_epoch,
     best_loss,
     top_epochs,
-    checkpoints,
-    checkpoint_status,
-    selected_checkpoints,
     output_dir,
+    checkpoint_ranking=None,
+    checkpoints=None,
 ):
+
     path = output_dir / "summary.txt"
 
     with path.open("w") as file:
+
         file.write("MAPNET TRAINING ANALYSIS\n")
         file.write("=" * 65 + "\n\n")
 
         file.write(f"Experiment: {experiment['name']}\n")
         file.write(f"Log: {experiment['log']}\n")
-        file.write(f"Training directory: {experiment['directory']}\n")
+        file.write(
+            f"Training directory: {experiment['directory']}\n"
+        )
+
         file.write(f"Validation epochs: {len(history)}\n")
-        file.write(f"First validation epoch: {history[0]['epoch']}\n")
-        file.write(f"Last validation epoch: {history[-1]['epoch']}\n\n")
+        file.write(f"First epoch: {history[0]['epoch']}\n")
+        file.write(f"Last epoch: {history[-1]['epoch']}\n\n")
 
         file.write(f"Best validation epoch: {best_epoch}\n")
         file.write(f"Best validation loss: {best_loss:.8f}\n\n")
@@ -380,223 +472,199 @@ def save_summary(
         file.write("-" * 65 + "\n")
 
         for rank, item in enumerate(top_epochs, start=1):
+
             file.write(
                 f"{rank:2d}. Epoch {item['epoch']:4d} "
                 f"| val_loss: {item['val_loss']:.8f}\n"
             )
 
-        file.write("\n")
+        if checkpoint_ranking is not None:
 
-        file.write(f"Available checkpoints: {len(checkpoints)}\n")
-        file.write(f"Checkpoint status: {checkpoint_status}\n")
+            file.write("\nCHECKPOINT INFORMATION\n")
+            file.write("-" * 65 + "\n")
 
-        for cp in selected_checkpoints:
-            file.write(f"\nCheckpoint: {cp['path']}\n")
-            file.write(f"Checkpoint epoch: {cp['epoch']}\n")
-            file.write(f"Size: {cp['size_mb']:.2f} MB\n")
+            file.write(
+                f"Total checkpoint files: {len(checkpoints)}\n"
+            )
 
-        if checkpoint_status == "exact":
-            file.write(
-                "\nExiste un checkpoint con el mismo número de época "
-                "que la mejor validación. Aun así, debe comprobarse "
-                "la correspondencia temporal entre validación y guardado.\n"
-            )
-        elif checkpoint_status == "nearest":
-            file.write(
-                "\nADVERTENCIA: no existe un checkpoint identificado "
-                "con la mejor época. Los mostrados son los más cercanos "
-                "por número de época; no se puede afirmar que sean "
-                "los mejores pesos.\n"
-            )
-        else:
-            file.write(
-                "\nNo fue posible asociar los checkpoints con épocas "
-                "a partir de sus nombres.\n"
-            )
+            if checkpoint_ranking:
+
+                file.write(
+                    f"Epoch-associated checkpoints: "
+                    f"{len(checkpoint_ranking)}\n\n"
+                )
+
+                file.write("TOP 10 EPOCHS WITH SAVED CHECKPOINTS\n")
+                file.write("-" * 65 + "\n")
+
+                for rank, item in enumerate(
+                    checkpoint_ranking[:10],
+                    start=1
+                ):
+
+                    file.write(
+                        f"{rank:2d}. Epoch {item['epoch']:4d} "
+                        f"| val_loss: {item['val_loss']:.8f}\n"
+                    )
+
+                    file.write(
+                        f"    Checkpoint: {item['checkpoint']}\n"
+                    )
+
+                best = checkpoint_ranking[0]
+
+                file.write("\nBEST SAVED CHECKPOINT\n")
+                file.write("-" * 65 + "\n")
+
+                file.write(f"Epoch: {best['epoch']}\n")
+                file.write(f"Val loss: {best['val_loss']:.8f}\n")
+                file.write(
+                    f"Checkpoint: {best['checkpoint']}\n"
+                )
+
+            else:
+
+                file.write(
+                    "\nNo se encontraron checkpoints asociados "
+                    "a épocas con validación.\n"
+                )
+
+            unnumbered = [
+                cp for cp in checkpoints
+                if cp["epoch"] is None
+            ]
+
+            if unnumbered:
+
+                file.write("\nCHECKPOINTS WITHOUT IDENTIFIED EPOCH\n")
+                file.write("-" * 65 + "\n")
+
+                for cp in unnumbered:
+                    file.write(f"{cp['path']}\n")
+
+                file.write(
+                    "\nEstos archivos no se incluyen en el ranking "
+                    "porque su nombre no permite identificar la época.\n"
+                )
 
     return path
 
 
 # ============================================================
-# MAIN
+# EXPERIMENT ANALYSIS
 # ============================================================
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Analiza automáticamente entrenamientos MapNet."
-    )
+def analyze_experiment(experiment, include_checkpoints=False):
 
-    parser.add_argument(
-        "--experiment",
-        type=str,
-        default=None,
-        help="Nombre exacto del experimento. Por defecto usa el más reciente."
-    )
-
-    parser.add_argument(
-        "--list-all",
-        action="store_true",
-        help="Muestra todos los experimentos encontrados y termina."
-    )
-
-    args = parser.parse_args()
-
-    print("\n" + "=" * 70)
-    print("MAPNET - AUTOMATIC TRAINING ANALYSIS")
-    print("=" * 70)
-
-    print(f"\nBuscando logs en:\n{LOGS_ROOT}")
-
-    experiments = discover_experiments()
-
-    print(f"\nExperimentos encontrados: {len(experiments)}")
-
-    for exp in experiments:
-        date = datetime.fromtimestamp(
-            exp["modified"]
-        ).strftime("%Y-%m-%d %H:%M:%S")
-
-        print(f"  {exp['name']}  |  {date}")
-
-    if args.list_all:
-        return
-
-    experiment = select_experiment(
-        experiments,
-        requested_name=args.experiment
-    )
-
-    print("\n" + "=" * 70)
-    print("EXPERIMENTO SELECCIONADO")
-    print("=" * 70)
-    print(experiment["name"])
-    print(f"Log: {experiment['log']}")
+    print("\n" + "=" * 75)
+    print(f"ANALIZANDO: {experiment['name']}")
+    print("=" * 75)
 
     history = parse_validation_history(experiment["log"])
 
-    best = min(history, key=lambda item: item["val_loss"])
+    best = min(
+        history,
+        key=lambda item: item["val_loss"]
+    )
+
     best_epoch = best["epoch"]
     best_loss = best["val_loss"]
 
-    # Ranking de las 10 mejores épocas.
     top_epochs = sorted(
         history,
         key=lambda item: item["val_loss"]
     )[:10]
 
-    print("\n" + "=" * 70)
-    print("RESULTADOS DE VALIDACIÓN")
-    print("=" * 70)
+    print(f"\nÉpocas evaluadas: {len(history)}")
+    print(f"Mejor época de validación: {best_epoch}")
+    print(f"Mejor val_loss: {best_loss:.8f}")
 
-    print(f"Primera época registrada: {history[0]['epoch']}")
-    print(f"Última época registrada:  {history[-1]['epoch']}")
-    print(f"Épocas evaluadas:         {len(history)}")
-    print(f"Mejor época:              {best_epoch}")
-    print(f"Mejor val_loss:           {best_loss:.8f}")
+    checkpoints = None
+    checkpoint_ranking = None
 
-    print("\n" + "=" * 70)
-    print("TOP 10 MEJORES ÉPOCAS")
-    print("=" * 70)
+    result = {
+        "experiment": experiment["name"],
+        "epoch": None,
+        "val_loss": None,
+        "checkpoint": "",
+        "path": "",
+        "size_mb": None,
+    }
 
-    print(f"{'Ranking':<10}{'Época':<12}{'Val Loss':<15}")
-    print("-" * 37)
+    if include_checkpoints:
 
-    for rank, item in enumerate(top_epochs, start=1):
-        print(
-            f"{rank:<10}"
-            f"{item['epoch']:<12}"
-            f"{item['val_loss']:.8f}"
+        checkpoints = find_checkpoints(
+            experiment["directory"]
         )
 
-    checkpoints = find_checkpoints(experiment["directory"])
-
-    # Ranking de validaciones que sí tienen pesos guardados.
-    saved_checkpoint_ranking = rank_saved_checkpoints(
-        history,
-        checkpoints
-    )
-
-    best_saved_checkpoint = (
-        saved_checkpoint_ranking[0]
-        if saved_checkpoint_ranking
-        else None
-    )
-
-    print("\n" + "=" * 70)
-    print("TOP 10 - MEJORES ÉPOCAS CON CHECKPOINT")
-    print("=" * 70)
-
-    print(
-        f"{'Ranking':<10}"
-        f"{'Época':<12}"
-        f"{'Val Loss':<15}"
-        f"{'Checkpoint'}"
-    )
-    print("-" * 90)
-
-    for rank, item in enumerate(
-        saved_checkpoint_ranking[:10],
-        start=1
-    ):
-        print(
-            f"{rank:<10}"
-            f"{item['epoch']:<12}"
-            f"{item['val_loss']:<15.8f}"
-            f"{Path(item['checkpoint']).name}"
+        checkpoint_ranking = rank_saved_checkpoints(
+            history,
+            checkpoints
         )
 
-    if best_saved_checkpoint:
-        print("\nMEJOR CHECKPOINT DISPONIBLE:")
-        print(f"Época:     {best_saved_checkpoint['epoch']}")
-        print(f"Val loss:  {best_saved_checkpoint['val_loss']:.8f}")
-        print(f"Archivo:   {best_saved_checkpoint['checkpoint']}")
+        print(f"\nCheckpoints encontrados: {len(checkpoints)}")
 
-    print("\n" + "=" * 70)
-    print("CHECKPOINTS")
-    print("=" * 70)
+        print("\nTOP 10 MEJORES ÉPOCAS CON CHECKPOINT")
+        print("-" * 90)
 
-    print(f"Checkpoints encontrados: {len(checkpoints)}")
+        if checkpoint_ranking:
 
-    for cp in checkpoints:
-        epoch_text = (
-            str(cp["epoch"])
-            if cp["epoch"] is not None
-            else "sin época identificada"
+            print(
+                f"{'Ranking':<10}"
+                f"{'Época':<12}"
+                f"{'Val Loss':<15}"
+                f"{'Checkpoint'}"
+            )
+
+            for rank, item in enumerate(
+                checkpoint_ranking[:10],
+                start=1
+            ):
+
+                print(
+                    f"{rank:<10}"
+                    f"{item['epoch']:<12}"
+                    f"{item['val_loss']:<15.8f}"
+                    f"{item['checkpoint_name']}"
+                )
+
+            best_saved = checkpoint_ranking[0]
+
+            result.update({
+                "epoch": best_saved["epoch"],
+                "val_loss": best_saved["val_loss"],
+                "checkpoint": best_saved["checkpoint_name"],
+                "path": str(best_saved["checkpoint"]),
+                "size_mb": best_saved["size_mb"],
+            })
+
+            print("\nMEJOR CHECKPOINT DISPONIBLE")
+            print(f"Época: {best_saved['epoch']}")
+            print(f"Val loss: {best_saved['val_loss']:.8f}")
+            print(f"Archivo: {best_saved['checkpoint']}")
+
+        else:
+
+            print("No se encontraron checkpoints asociados.")
+
+        # Guardar ranking individual.
+        save_saved_checkpoint_ranking(
+            checkpoint_ranking,
+            OUTPUT_ROOT / experiment["name"]
         )
 
-        print(
-            f"  {cp['name']} | época: {epoch_text} "
-            f"| {cp['size_mb']:.2f} MB"
-        )
-
-    status, selected = analyze_checkpoint_availability(
-        best_epoch,
-        checkpoints
-    )
-
-    if status == "exact":
-        print("\n[OK] Existe checkpoint con el número de la mejor época.")
-    elif status == "nearest":
-        print(
-            "\n[AVISO] No hay checkpoint identificado para la mejor época."
-        )
-        print("Checkpoint(s) más cercano(s):")
-    else:
-        print("\n[AVISO] No se pudo asociar checkpoint y época.")
-
-    for cp in selected:
-        print(f"  {cp['path']}")
-
+    # Output directory.
     output_dir = OUTPUT_ROOT / experiment["name"]
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    csv_path = save_history_csv(history, output_dir)
-    top_epochs_path = save_top_epochs_csv(top_epochs, output_dir)
-    saved_ranking_path = save_saved_checkpoint_ranking(
-        saved_checkpoint_ranking,
+    save_history_csv(history, output_dir)
+    save_top_epochs_csv(top_epochs, output_dir)
+
+    plot_path = save_plot(
+        history,
+        best_epoch,
         output_dir
     )
-    plot_path = save_plot(history, best_epoch, output_dir)
 
     summary_path = save_summary(
         experiment,
@@ -604,22 +672,260 @@ def main():
         best_epoch,
         best_loss,
         top_epochs,
-        checkpoints,
-        status,
-        selected,
         output_dir,
+        checkpoint_ranking,
+        checkpoints,
     )
 
-    print("\n" + "=" * 70)
-    print("ARCHIVOS GENERADOS")
-    print("=" * 70)
-    print(f"CSV:     {csv_path}")
+    print("\nARCHIVOS GENERADOS")
+    print(f"Directorio: {output_dir}")
     print(f"Resumen: {summary_path}")
-    print(f"Top 10:  {top_epochs_path}")   
-    print(f"Ranking checkpoints: {saved_ranking_path}") 
+
+    if include_checkpoints:
+        print(
+            f"Ranking: "
+            f"{output_dir / 'saved_checkpoints_ranking.csv'}"
+        )
 
     if plot_path:
         print(f"Gráfica: {plot_path}")
+
+    return result
+
+
+# ============================================================
+# GLOBAL SUMMARY
+# ============================================================
+
+def print_global_checkpoint_summary(results):
+    """
+    Imprime el mejor checkpoint disponible de cada entrenamiento.
+    """
+
+    print("\n")
+    print("=" * 110)
+    print("RESUMEN GLOBAL - MEJORES CHECKPOINTS DE TODOS LOS ENTRENAMIENTOS")
+    print("=" * 110)
+
+    if not results:
+        print("No hay resultados disponibles.")
+        return
+
+    print(
+        f"{'ENTRENAMIENTO':<38}"
+        f"{'ÉPOCA':<12}"
+        f"{'VAL LOSS':<15}"
+        f"{'CHECKPOINT'}"
+    )
+
+    print("-" * 110)
+
+    for item in results:
+
+        epoch_text = (
+            f"epoch_{item['epoch']}"
+            if item["epoch"] is not None
+            else "N/A"
+        )
+
+        loss_text = (
+            f"{item['val_loss']:.8f}"
+            if item["val_loss"] is not None
+            else "N/A"
+        )
+
+        checkpoint_text = (
+            item["checkpoint"]
+            if item["checkpoint"]
+            else "Sin checkpoint asociado"
+        )
+
+        print(
+            f"{item['experiment']:<38}"
+            f"{epoch_text:<12}"
+            f"{loss_text:<15}"
+            f"{checkpoint_text}"
+        )
+
+    valid = [
+        item for item in results
+        if item["epoch"] is not None
+    ]
+
+    print("-" * 110)
+
+    print(f"Entrenamientos analizados: {len(results)}")
+    print(f"Con checkpoint válido:    {len(valid)}")
+    print(f"Sin checkpoint válido:    {len(results) - len(valid)}")
+
+    if valid:
+
+        global_best = min(
+            valid,
+            key=lambda item: item["val_loss"]
+        )
+
+        print("\nMEJOR CHECKPOINT ENTRE TODOS LOS ENTRENAMIENTOS")
+        print("-" * 75)
+
+        print(f"Entrenamiento: {global_best['experiment']}")
+        print(f"Época:         {global_best['epoch']}")
+        print(f"Val loss:      {global_best['val_loss']:.8f}")
+        print(f"Checkpoint:    {global_best['checkpoint']}")
+        print(f"Ruta:          {global_best['path']}")
+
+    print("=" * 110)
+
+
+# ============================================================
+# MAIN
+# ============================================================
+
+def main():
+
+    parser = argparse.ArgumentParser(
+        description="Analiza entrenamientos MapNet."
+    )
+
+    parser.add_argument(
+        "--experiment",
+        type=str,
+        default=None,
+        help="Nombre exacto del entrenamiento."
+    )
+
+    parser.add_argument(
+        "--list-all",
+        action="store_true",
+        help="Lista los entrenamientos encontrados."
+    )
+
+    parser.add_argument(
+        "--all-experiments",
+        action="store_true",
+        help="Analiza todos los entrenamientos encontrados."
+    )
+
+    parser.add_argument(
+        "--include-checkpoints",
+        action="store_true",
+        help="Incluye análisis y ranking de checkpoints."
+    )
+
+    args = parser.parse_args()
+
+    if args.experiment and args.all_experiments:
+        parser.error(
+            "--experiment y --all-experiments "
+            "no pueden utilizarse juntos."
+        )
+
+    print("\n" + "=" * 75)
+    print("MAPNET - AUTOMATIC TRAINING ANALYSIS")
+    print("=" * 75)
+
+    print(f"\nBuscando entrenamientos en:\n{LOGS_ROOT}")
+
+    experiments = discover_experiments()
+
+    print(f"\nExperimentos encontrados: {len(experiments)}")
+
+    for exp in experiments:
+
+        date = datetime.fromtimestamp(
+            exp["modified"]
+        ).strftime("%Y-%m-%d %H:%M:%S")
+
+        print(f"  {exp['name']} | {date}")
+
+    if args.list_all:
+        return
+
+    if args.all_experiments:
+
+        selected_experiments = experiments
+
+    else:
+
+        selected_experiments = [
+            select_experiment(
+                experiments,
+                requested_name=args.experiment
+            )
+        ]
+
+    print("\n" + "=" * 75)
+    print("CONFIGURACIÓN")
+    print("=" * 75)
+
+    print(f"Entrenamientos: {len(selected_experiments)}")
+
+    print(
+        "Análisis de checkpoints: "
+        + (
+            "ACTIVADO"
+            if args.include_checkpoints
+            else "DESACTIVADO"
+        )
+    )
+
+    successful = 0
+    failed = 0
+
+    best_checkpoints = []
+
+    for experiment in selected_experiments:
+
+        try:
+
+            result = analyze_experiment(
+                experiment,
+                include_checkpoints=args.include_checkpoints
+            )
+
+            successful += 1
+
+            if args.include_checkpoints:
+                best_checkpoints.append(result)
+
+        except Exception as error:
+
+            failed += 1
+
+            print("\n[ERROR]")
+            print(f"Experimento: {experiment['name']}")
+            print(f"Motivo: {error}")
+
+    # ========================================================
+    # GLOBAL CHECKPOINT SUMMARY
+    # ========================================================
+
+    if args.include_checkpoints:
+
+        print_global_checkpoint_summary(
+            best_checkpoints
+        )
+
+        global_csv = save_global_checkpoint_summary(
+            best_checkpoints
+        )
+
+        print("\nCSV GLOBAL GENERADO:")
+        print(global_csv)
+
+    # ========================================================
+    # FINAL SUMMARY
+    # ========================================================
+
+    print("\n" + "=" * 75)
+    print("RESUMEN GENERAL")
+    print("=" * 75)
+
+    print(f"Total:       {len(selected_experiments)}")
+    print(f"Exitosos:    {successful}")
+    print(f"Fallidos:    {failed}")
+
+    print(f"\nResultados en:\n{OUTPUT_ROOT}")
 
     print("\nAnálisis terminado.")
 

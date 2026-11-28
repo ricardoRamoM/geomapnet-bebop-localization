@@ -1,0 +1,26 @@
+{
+    "num_images": 284,
+    "position": {
+        "mean_m": 0.5880258292260705,
+        "median_m": 0.5480740223819405,
+        "rmse_m": 0.6555459162071081,
+        "std_m": 0.28976899837423764,
+        "p95_m": 1.0689365816209682
+    },
+    "orientation": {
+        "mean_deg": 16.807969788224796,
+        "median_deg": 9.086623183940876,
+        "std_deg": 28.8723345404305,
+        "p95_deg": 68.2082622484854
+    },
+    "metadata": {
+        "dataset": "Bebop",
+        "scene": "v2_0",
+        "model": "mapnet",
+        "checkpoint": "/data/research/mapnet/experiments/Bebop/v2_0/bebop_mapnet/best_model.pth.tar",
+        "checkpoint_name": "best_model.pth.tar",
+        "split": "val",
+        "pose_graph": false,
+        "num_dataset_images": 304
+    }
+}

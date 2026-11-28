@@ -9,6 +9,7 @@ Ejemplos:
     python src/tests/verify_c2w_mapnet_pipeline.py --versions v2_3 \
         --raw-root /data/research/bebop_raw \
         --processed-root /data/research/bebop_data
+    python src/tests/verify_c2w_mapnet_pipeline.py --versions v3_1
 
 Características:
 - Solo lectura: no crea ni modifica archivos.
